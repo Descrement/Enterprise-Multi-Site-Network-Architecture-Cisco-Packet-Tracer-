@@ -1,0 +1,2 @@
+# Enterprise-Multi-Site-Network-Architecture-Cisco-Packet-Tracer-
+A high-availability, multi-site enterprise network simulation designed and implemented in Cisco Packet Tracer. This project models a corporate headquarters (HQ), a remote branch office, a DMZ server farm, and an ISP/WAN backbone with redundant Layer 2/Layer 3 architecture, dynamic routing, centralized management, and defense-in-depth security.
