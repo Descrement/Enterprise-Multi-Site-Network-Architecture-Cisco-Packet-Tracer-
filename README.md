@@ -1,64 +1,125 @@
 # Enterprise Multi-Site Network Architecture (Cisco Packet Tracer)
 
-A high-availability, multi-site enterprise network simulation designed and implemented in Cisco Packet Tracer. This project models a corporate headquarters (HQ), a remote branch office, a DMZ server farm, and an ISP/WAN backbone with redundant Layer 2/Layer 3 architecture, dynamic routing, centralized management, and defense-in-depth security.
+A high-availability, multi-site enterprise network simulation designed and implemented in **Cisco Packet Tracer 8.2+**. This project models **PT Nusantara Logistik**—connecting a corporate headquarters (HQ), a regional branch office (`Branch 1`), a public-facing DMZ server farm, and an ISP/WAN backbone with redundant Layer 2/Layer 3 architecture, dynamic routing, centralized management, and defense-in-depth security.
 
 ## Overview & Business Scenario
 
-Elynas Corp requires a scalable and fault-tolerant network connecting its main office (HQ) and a remote branch office over an untrusted WAN link.
+**PT Nusantara Logistik** requires a scalable, fault-tolerant network connecting its Headquarters (data center & internal services), Branch Office 1 (regional operations), and public-facing web/mail servers in a DMZ over an untrusted ISP/WAN backbone.
 
 **Key Design Objectives:**
-- **High Availability:** Eliminate single points of failure at the access, distribution, and gateway layers.
-- **Traffic Segmentation:** Isolate departments, servers, management traffic, and public-facing DMZ services.
-- **Secure Remote & Inter-Site Access:** Encrypt branch-to-HQ traffic and restrict administrative access.
-- **Operational Visibility:** Centralize authentication, logging, time synchronization, and monitoring.
+- **High Availability:** Eliminate single points of failure at the access, distribution, and gateway layers using **LACP EtherChannel**, **Rapid-PVST+**, and **HSRP**.
+- **Defense-in-Depth Segmentation:** Isolate internal departments, servers, management traffic, guest users, and DMZ services using VLANs and a **Cisco ASA 5506-X** firewall (`INSIDE`, `DMZ`, `OUTSIDE`).
+- **Secure Inter-Site Connectivity:** Encrypt HQ-to-Branch traffic across the simulated public ISP using a **Site-to-Site IPsec VPN** on `HQ-EDGE-R1` and `BR1-R1`, while `HQ-EDGE-R1` handles **NAT/PAT** and static NAT for DMZ.
+- **Operational Visibility:** Centralize SSH authentication via **AAA (TACACS+/RADIUS)**, time synchronization via **NTP**, and logging/monitoring via **Syslog/SNMP**.
 
 ## Topology Diagram
 
-[assets/topology-overview.png]
+```mermaid
+flowchart TB
+    INET["INET-SERVER (198.51.100.10)"] --> ISP["ISP-R1 (WAN Backbone)"]
+    ISP <-->|203.0.113.0/30| EDGE["HQ-EDGE-R1 (NAT & IPsec VPN)"]
+    ISP <-->|203.0.113.4/30| BRR["BR1-R1 (Branch Edge)"]
 
-*(Full editable diagram available in `topology/diagrams/logical-topology.drawio`)*
+    EDGE <-->|"OUTSIDE (10.10.255.0/30)"| ASA["HQ-FW-ASA1 (ASA 5506-X)"]
+    ASA <-->|"DMZ (172.16.40.0/28)"| DMZSW["HQ-DMZ-SW1"]
+    DMZSW --> DMZSRV["DMZ-WEB1 & DMZ-MAIL1"]
 
-## IP Addressing & VLAN Plan
+    ASA <-->|"INSIDE (10.10.254.0/29)"| D1["HQ-DIST-SW1 (L3 / HSRP)"]
+    ASA <-->|"INSIDE (10.10.254.0/29)"| D2["HQ-DIST-SW2 (L3 / HSRP)"]
 
-### VLAN Allocation (HQ)
+    D1 <-->|"LACP Po1 (Trunk)"| D2
+    D1 --- ACC1["HQ-ACC-SW1"]
+    D2 --- ACC1
+    D1 --- ACC2["HQ-ACC-SW2"]
+    D2 --- ACC2
 
-| VLAN ID | Name | Subnet (VLSM) | Default Gateway (HSRP VIP) | Purpose |
+    ACC1 --- USERS1["Staff (V10) & IT Admin (V20)"]
+    ACC2 --- SRVS["SRV-DNS-DHCP & SRV-AAA (V30)"]
+
+    BRR --- BRSW["BR1-SW1"]
+    BRSW --- BREND["BR1 Staff (V110) & Guest (V120)"]
+```
+
+*(Replace or supplement this diagram with an exported PNG from `topology/diagrams/logical-topology.drawio` if desired.)*
+
+## Device Inventory
+
+| Location / Zone | Hostname | Packet Tracer Model | Primary Role |
+| :--- | :--- | :--- | :--- |
+| **ISP / WAN** | `ISP-R1` | Router 2911 | Simulated ISP backbone & Internet routing |
+| **ISP / WAN** | `INET-SERVER` | Server-PT | Simulated public external server (`198.51.100.10`) |
+| **HQ Edge** | `HQ-EDGE-R1` | Router 2911 | NAT/PAT, DMZ Static NAT, & IPsec VPN peer |
+| **HQ Security** | `HQ-FW-ASA1` | ASA 5506-X | Stateful firewall separating `INSIDE`, `OUTSIDE`, `DMZ` |
+| **HQ DMZ** | `HQ-DMZ-SW1` | Switch 2960-24TT | DMZ access switch (`DMZ-WEB1`, `DMZ-MAIL1`) |
+| **HQ Distribution** | `HQ-DIST-SW1` | Switch 3650-24PS | Collapsed Core/Dist, OSPF Area 0, HSRP Active (V10/30/99) |
+| **HQ Distribution** | `HQ-DIST-SW2` | Switch 3650-24PS | Collapsed Core/Dist, OSPF Area 0, HSRP Active (V20) |
+| **HQ Access** | `HQ-ACC-SW1`, `HQ-ACC-SW2` | Switch 2960-24TT | Layer 2 access, Port Security, DHCP Snooping, DAI |
+| **HQ Servers** | `SRV-DNS-DHCP`, `SRV-AAA` | Server-PT | Internal DNS/DHCP, TACACS+/RADIUS, Syslog, NTP, SNMP |
+| **Branch 1** | `BR1-R1` | Router 2911 | Branch gateway, DHCP, OSPF Area 1 (Stub), IPsec VPN peer |
+| **Branch 1** | `BR1-SW1` | Switch 2960-24TT | Branch access switch (Staff, Guest, Management) |
+
+*Architecture Note:* Offloading NAT/PAT and IPsec VPN to `HQ-EDGE-R1` while dedicating `HQ-FW-ASA1` to stateful `INSIDE`/`DMZ`/`OUTSIDE` zone filtering ensures clean separation of duties and greater stability in Cisco Packet Tracer.
+
+## IP Addressing & VLSM Plan
+
+All internal and DMZ networks use RFC 1918 private blocks (`10.10.0.0/16`, `10.20.0.0/16`, `172.16.40.0/28`), while simulated public links use RFC 5737 documentation blocks (`203.0.113.0/24`, `198.51.100.0/24`).
+
+### HQ VLAN & Server Allocation
+
+| VLAN | Name | Subnet (VLSM) | Usable Range | Gateway / Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| `10` | `STAFF` | `10.10.10.0/24` | `10.10.10.1` | Employee workstations |
-| `20` | `IT_ADMIN` | `10.10.20.0/26` | `10.10.20.1` | IT department & admin hosts |
-| `30` | `SERVERS` | `10.10.30.0/26` | `10.10.30.1` | Internal DNS, AAA, Syslog, NTP |
-| `40` | `DMZ` | `172.16.40.0/28` | `172.16.40.1` | Public Web/Mail servers |
-| `99` | `MGMT` | `10.10.99.0/27` | `10.10.99.1` | Network device management (SVI) |
+| `10` | `STAFF` | `10.10.10.0/24` | `.1` – `.254` | HSRP `.1`, DIST1 `.2`, DIST2 `.3`, DHCP `.10`–`.250` |
+| `20` | `IT_ADMIN` | `10.10.20.0/26` | `.1` – `.62` | HSRP `.1`, DIST1 `.2`, DIST2 `.3`, DHCP `.10`–`.60` |
+| `30` | `SERVERS` | `10.10.30.0/26` | `.1` – `.62` | HSRP `.1`, DNS/DHCP `.10`, AAA/Syslog/NTP `.11` |
+| `40` | `DMZ` | `172.16.40.0/28` | `.1` – `.14` | ASA DMZ `.1`, `DMZ-WEB1` `.10`, `DMZ-MAIL1` `.11` |
+| `99` | `MGMT` | `10.10.99.0/27` | `.1` – `.30` | HSRP `.1`, DIST1 `.2`, DIST2 `.3`, ACC1 `.4`, ACC2 `.5` |
 
-*(See full VLSM breakdown for Point-to-Point links, Loopbacks, and Branch subnets in `docs/01-ip-addressing-vlsm.md`)*
+### Branch 1 VLAN Allocation
+
+| VLAN | Name | Subnet (VLSM) | Usable Range | Gateway / Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `110` | `BR1_STAFF` | `10.20.10.0/25` | `.1` – `.126` | `BR1-R1` `.1`, DHCP `.10`–`.120` |
+| `120` | `BR1_GUEST` | `10.20.20.0/26` | `.1` – `.62` | `BR1-R1` `.1`, DHCP `.10`–`.60` (blocked to HQ via ACL) |
+| `199` | `BR1_MGMT` | `10.20.99.0/28` | `.1` – `.14` | `BR1-R1` `.1`, `BR1-SW1` `.2` |
+
+### Transit Links, WAN & Loopbacks
+
+| Segment / Link | Subnet (VLSM) | Subnet Mask | Device IP Assignment |
+| :--- | :--- | :--- | :--- |
+| **HQ INSIDE (ASA ↔ DIST)** | `10.10.254.0/29` | `255.255.255.248` | ASA `.1`, `HQ-DIST-SW1` `.2`, `HQ-DIST-SW2` `.3` |
+| **HQ OUTSIDE (EDGE ↔ ASA)** | `10.10.255.0/30` | `255.255.255.252` | `HQ-EDGE-R1` `.1`, ASA `.2` |
+| **WAN HQ ↔ ISP** | `203.0.113.0/30` | `255.255.255.252` | `ISP-R1` `.1`, `HQ-EDGE-R1` `.2` |
+| **WAN BR1 ↔ ISP** | `203.0.113.4/30` | `255.255.255.252` | `ISP-R1` `.5`, `BR1-R1` `.6` |
+| **Simulated Internet** | `198.51.100.0/28` | `255.255.255.240` | `ISP-R1` `.1`, `INET-SERVER` `.10` |
+| **Loopbacks (OSPF RID)** | `/32` per router | `255.255.255.255` | EDGE `1.1.1.1`, DIST1 `2.2.2.1`, DIST2 `2.2.2.2`, BR1 `3.3.3.1` |
 
 ## Technologies & Features Implemented
 
 ### Layer 2 & Redundancy
-- **Hierarchical Design:** Core / Distribution / Access architecture with dual uplinks.
-- **EtherChannel (LACP):** Aggregated inter-switch links (`Port-channel1`, `Port-channel2`) for increased bandwidth and link redundancy.
-- **Spanning Tree Hardening:** Rapid-PVST+ with deterministic Root Bridge placement, `PortFast`, `BPDU Guard`, and `Root Guard`.
-- **Gateway Redundancy:** HSRP with per-VLAN load balancing and interface tracking (`track` / object decrement).
+- **Hierarchical Design:** Collapsed Core/Distribution (`HQ-DIST-SW1`, `HQ-DIST-SW2`) + dual-uplink Access switches (`HQ-ACC-SW1`, `HQ-ACC-SW2`).
+- **EtherChannel (LACP):** Aggregated inter-distribution link (`Port-channel1`) for increased bandwidth and link redundancy.
+- **Spanning Tree Hardening:** Rapid-PVST+ with deterministic Root Bridge placement (`DIST-SW1` primary for V10/30/99; `DIST-SW2` primary for V20), `PortFast`, `BPDU Guard`, and `Root Guard`.
+- **Gateway Redundancy:** HSRP with per-VLAN active/standby load balancing and interface tracking.
 
 ### Layer 3 & WAN Connectivity
-- **Multi-Area OSPF:** Backbone `Area 0` with stub/totally stubby area for branch routing efficiency and explicit Router IDs.
-- **Edge Routing & NAT:** Default route origination, PAT/NAT overload for outbound Internet access, and static NAT for DMZ services.
-- **Inter-Site Connectivity:** Site-to-Site IPsec VPN (IKEv1/v2) encrypting HQ-to-Branch traffic across the simulated ISP.
+- **Multi-Area OSPF:** Backbone `Area 0` across `HQ-EDGE-R1`, `HQ-DIST-SW1`, and `HQ-DIST-SW2` with `default-information originate` from the edge router.
+- **NAT & Inter-Site VPN:** PAT/NAT overload for outbound Internet access, static NAT for DMZ services, and **Site-to-Site IPsec VPN** between `HQ-EDGE-R1` and `BR1-R1` (interesting traffic: `10.10.0.0/16` ↔ `10.20.10.0/25`, excluded from NAT via NAT exemption ACL).
 
 ### Security & Hardening
-- **Firewalling:** Cisco ASA 5506-X / Zone-Based Firewall enforcing `INSIDE`, `OUTSIDE`, and `DMZ` security zones.
-- **Access Layer Protection:** Port Security (sticky MAC, `restrict`/`shutdown`), DHCP Snooping, and Dynamic ARP Inspection (DAI).
-- **Device Hardening:** SSHv2-only remote access, disabled unused ports, strong local fallback credentials, and login banners.
-- **Centralized Services:** AAA (TACACS+/RADIUS), Syslog logging, NTP time synchronization, and SNMP monitoring.
+- **Firewalling:** `HQ-FW-ASA1` enforcing stateful traffic policies across `INSIDE`, `DMZ`, and `OUTSIDE` security zones.
+- **Access Layer Protection:** Port Security (sticky MAC), DHCP Snooping, and Dynamic ARP Inspection (DAI).
+- **Device Hardening:** SSHv2-only remote access, disabled unused switchports, login banners, and strict ACL separation for `BR1_GUEST` (`10.20.20.0/26`).
+- **Centralized Services:** AAA (TACACS+/RADIUS), Syslog logging, NTP synchronization, and SNMP monitoring on `SRV-AAA` (`10.10.30.11`).
 
 ## Verification & Failover Testing
 
 | Test Case | Action Taken | Expected Result | Status | Evidence |
 | :--- | :--- | :--- | :--- | :--- |
-| **Gateway Failover** | Shut down active HSRP distribution interface | Standby router assumes Active role; minimal packet loss | Pass | `assets/hsrp-failover-proof.png` |
-| **Link Aggregation** | Disconnect one physical member of LACP bundle | Port-channel remains `UP` with zero routing drop | Pass | `logs/show-outputs/etherchannel-summary.txt` |
-| **VPN Encryption** | Ping from HQ Staff to Branch LAN | `encaps`/`decaps` counters increment on IPsec SA | Pass | `assets/vpn-tunnel-up.png` |
-| **Layer 2 Security** | Connect rogue DHCP server / unauthorized MAC | Untrusted port drops DHCP offer / triggers err-disable | Pass | `docs/04-verification-failover-report.md` |
+| **HSRP Gateway Failover** | Shut down active `HQ-DIST-SW1` VLAN SVI | `HQ-DIST-SW2` assumes Active role; minimal packet loss | Pending | `assets/hsrp-failover-proof.png` |
+| **LACP Resilience** | Disconnect one physical member of `Po1` | `Port-channel1` stays `UP` with zero drop | Pending | `logs/show-outputs/etherchannel-summary.txt` |
+| **IPsec VPN Encryption** | Ping from HQ Staff (`10.10.10.x`) to BR1 Staff (`10.20.10.x`) | `encaps`/`decaps` counters increment on IPsec SA | Pending | `assets/vpn-tunnel-up.png` |
+| **Guest Isolation & DMZ** | Attempt ping from `BR1_GUEST` to HQ LAN; browse `DMZ-WEB1` from `INET-SERVER` | Guest blocked; DMZ HTTP reachable via static NAT | Pending | `docs/04-verification-failover-report.md` |
+| **Layer 2 Security** | Attach rogue DHCP server / unauthorized MAC | Untrusted port drops DHCP offer / triggers err-disable | Pending | `docs/04-verification-failover-report.md` |
 
 ## How to Run This Lab
 
@@ -68,20 +129,35 @@ Elynas Corp requires a scalable and fault-tolerant network connecting its main o
    git clone [https://github.com/Descrement/](https://github.com/Descrement/)<repo-name>.git
    ```
 3. Open `topology/enterprise-hq-branch-final.pkt`.
-4. Wait ~60 seconds (or use **Fast Forward Time**) for STP, LACP, OSPF, and HSRP to converge.
-5. Verify device credentials and test cases using `docs/04-verification-failover-report.md`.
+4. Wait ~60 seconds (or click **Fast Forward Time**) for STP, LACP, OSPF, and HSRP to converge.
+5. Follow the verification matrix in `docs/04-verification-failover-report.md` to test failover and VPN status.
 
 ## Known Limitations
 
-Because this project runs in **Cisco Packet Tracer** (simulation environment), some production-grade enterprise features are not fully supported or behave with simplified syntax compared to real Cisco IOS/IOS-XE or GNS3/EVE-NG:
+Because this project runs in **Cisco Packet Tracer** (simulation environment), some production-grade enterprise features are simplified or unsupported compared to real Cisco IOS/IOS-XE or GNS3/EVE-NG:
 - Full BGP policy control (`route-map`, advanced `local-preference`, `AS-path` prepending) is limited.
 - MPLS, VXLAN/EVPN, and full-featured DMVPN are not supported.
-- Live packet inspection uses Packet Tracer Simulation Mode rather than raw Wireshark PCAP capture on physical/virtual interfaces.
+- Live packet inspection relies on Packet Tracer Simulation Mode rather than raw PCAP captures from physical/virtual interfaces.
 
 ## Repository Structure
 
-- `topology/` — Final `.pkt` simulation file and editable diagrams.
-- `configs/` — Exported CLI configurations organized by site and device role.
-- `docs/` — VLSM plan, security matrix, and failover documentation.
-- `logs/` — Raw `show` command outputs verifying protocol states.
-- `assets/` — Topology images and verification screenshots.
+```text
+enterprise-multi-site-network/
+├── README.md
+├── topology/
+│   ├── enterprise-hq-branch-final.pkt
+│   └── diagrams/
+├── configs/
+│   ├── hq/
+│   ├── branch/
+│   └── isp/
+├── docs/
+│   ├── 01-ip-addressing-vlsm.md
+│   ├── 02-vlan-stp-hsrp-plan.md
+│   ├── 03-security-policy-acl.md
+│   └── 04-verification-failover-report.md
+├── logs/
+│   ├── show-outputs/
+│   └── failover-tests/
+└── assets/
+```
