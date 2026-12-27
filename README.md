@@ -4,7 +4,7 @@ A high-availability, multi-site enterprise network simulation designed and imple
 
 ## Overview & Business Scenario
 
-<Company Name> requires a scalable and fault-tolerant network connecting its main office (HQ) and a remote branch office over an untrusted WAN link.
+Elynas Corp requires a scalable and fault-tolerant network connecting its main office (HQ) and a remote branch office over an untrusted WAN link.
 
 **Key Design Objectives:**
 - **High Availability:** Eliminate single points of failure at the access, distribution, and gateway layers.
