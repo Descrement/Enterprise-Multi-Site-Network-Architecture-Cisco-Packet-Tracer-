@@ -1,3 +1,4 @@
+<img width="448" height="400" alt="topology-overview" src="https://github.com/user-attachments/assets/2c3ddb54-b75b-425c-9b3e-271f52008a95" />
 # Enterprise Multi-Site Network Architecture (Cisco Packet Tracer)
 
 A high-availability, multi-site enterprise network simulation designed and implemented in **Cisco Packet Tracer 8.2+**. This project models **PT Nusantara Logistik**—connecting a corporate headquarters (HQ), a regional branch office (`Branch 1`), a public-facing DMZ server farm, and an ISP/WAN backbone with redundant Layer 2/Layer 3 architecture, dynamic routing, centralized management, and defense-in-depth security.
